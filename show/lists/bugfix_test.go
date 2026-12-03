@@ -16,7 +16,7 @@ func TestList_CJKKeyAlignment(t *testing.T) {
 
 	l := lists.NewList("", map[string]string{
 		"name": "v1",
-		"名称": "v2",
+		"名称":   "v2",
 	})
 
 	out := color.ClearTag(l.String())

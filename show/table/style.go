@@ -84,7 +84,7 @@ var (
 		+-----+------------+-----------+--------+
 	*/
 	StyleMySql = Style{
-		HeadColor:  "info",
+		HeadColor:   "info",
 		BorderFlags: BorderAll,
 		Border:      BorderStyleDefault,
 		Divider: DividerStyle{
@@ -96,7 +96,7 @@ var (
 
 	// StyleSimple - Simple table style
 	StyleSimple = Style{
-		HeadColor:  "info",
+		HeadColor:   "info",
 		BorderFlags: BorderDefault,
 		Border:      BorderStyleDefault,
 		Divider: DividerStyle{
@@ -108,7 +108,7 @@ var (
 
 	// StyleMarkdown - Markdown table style
 	StyleMarkdown = Style{
-		HeadColor:  "info",
+		HeadColor:   "info",
 		BorderFlags: BorderAll,
 		Border: BorderStyle{
 			// Markdown doesn't have corners since it uses text characters
@@ -136,7 +136,7 @@ var (
 
 	// StyleBold - Bold table style with thick borders:
 	StyleBold = Style{
-		HeadColor:  "info",
+		HeadColor:   "info",
 		BorderFlags: BorderDefault,
 		Border: BorderStyle{
 			// Top
@@ -164,7 +164,7 @@ var (
 
 	// StyleRounded - Rounded corner table style:
 	StyleRounded = Style{
-		HeadColor:  "info",
+		HeadColor:   "info",
 		BorderFlags: BorderDefault,
 		Border: BorderStyle{
 			// Top
@@ -192,7 +192,7 @@ var (
 
 	// StyleDouble - Double line table style:
 	StyleDouble = Style{
-		HeadColor:  "info",
+		HeadColor:   "info",
 		BorderFlags: BorderDefault,
 		Border: BorderStyle{
 			// Top
@@ -220,7 +220,7 @@ var (
 
 	// StyleMinimal - Minimal table style with light borders:
 	StyleMinimal = Style{
-		HeadColor:  "info",
+		HeadColor:   "info",
 		BorderFlags: BorderAll,
 		Border: BorderStyle{
 			// Top
@@ -250,14 +250,18 @@ var (
 /*
 StyleBoldBorder - table style with bold top and bottom lines:
 ━━━┯━━━━━━━┯━━━━━━━━━━━━━━━━━┯━━━━━━━━━━┯━━━━━━━━━━
- # │ pid   │ name            │ status   │ cpu
+
+	# │ pid   │ name            │ status   │ cpu
+
 ───┼───────┼─────────────────┼──────────┼──────────
- 0 │   992 │ chrome          │ Sleeping │ 6.988768
- 2 │ 13973 │ qemu-system-x86 │ Sleeping │ 4.996551
+
+	0 │   992 │ chrome          │ Sleeping │ 6.988768
+	2 │ 13973 │ qemu-system-x86 │ Sleeping │ 4.996551
+
 ━━━┷━━━━━━━┷━━━━━━━━━━━━━━━━━┷━━━━━━━━━━┷━━━━━━━━━━
 */
 var StyleBoldBorder = Style{
-	HeadColor: "info",
+	HeadColor:   "info",
 	BorderFlags: BorderDefault,
 	Border: BorderStyle{
 		// Top - 使用粗线字符

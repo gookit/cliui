@@ -67,15 +67,15 @@ func (b *Backend) NewSession(in io.Reader, out io.Writer) (backend.Session, erro
 
 // Session is a raw-terminal session.
 type Session struct {
-	inFile   *os.File
-	in       *bufio.Reader
-	out      io.Writer
+	inFile    *os.File
+	in        *bufio.Reader
+	out       io.Writer
 	state     *term.State
 	rendered  int
 	cursorRow int // screen row relative to the start of the rendered block
 	hidden    bool
-	lastW    int
-	lastH    int
+	lastW     int
+	lastH     int
 
 	// async read worker. One worker owns s.in, so a cancelled ReadEvent never
 	// starts a second reader on the same terminal.

@@ -63,4 +63,3 @@ func (sv *SelectResult) WithKey(key any) *SelectResult {
 	sv.K.Set(key)
 	return sv
 }
-

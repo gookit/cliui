@@ -63,9 +63,10 @@ const (
 // │  hi │
 // ╰─────╯
 // style2:
-//  ┌────┐
-//  │ hi │
-//  └────┘
+//
+//	┌────┐
+//	│ hi │
+//	└────┘
 const (
 	// Hyphen Minus
 	Hyphen   rune = '-' // eg: -------

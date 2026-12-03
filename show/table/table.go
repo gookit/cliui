@@ -8,8 +8,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gookit/color"
 	"github.com/gookit/cliui/show/showcom"
+	"github.com/gookit/color"
 	"github.com/gookit/goutil/errorx"
 	"github.com/gookit/goutil/strutil"
 	"github.com/gookit/goutil/x/ccolor"
@@ -30,7 +30,7 @@ type Table struct {
 	Rows []*Row
 
 	// 计算后的列宽
-	colWidths []int
+	colWidths  []int
 	headHeight int // 表头高度
 	// rowNumInjected 标记 prepare 是否已注入 "#" 表头与行号单元格
 	rowNumInjected bool

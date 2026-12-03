@@ -73,12 +73,12 @@ func (opts *Options) HasBorderFlag(flag uint8) bool {
 // NewOptions create default options
 func NewOptions() *Options {
 	return &Options{
-		Style: StyleSimple,
-		StructTag:   "json",
-		CellPadding: " ",
-		SortColumn:  -1,
+		Style:         StyleSimple,
+		StructTag:     "json",
+		CellPadding:   " ",
+		SortColumn:    -1,
 		SortAscending: true,
-		TrimSpace:   true,
+		TrimSpace:     true,
 	}
 }
 
