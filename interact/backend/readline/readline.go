@@ -58,17 +58,25 @@ func (b *Backend) NewSession(in io.Reader, out io.Writer) (backend.Session, erro
 		return nil, err
 	}
 
-	return &Session{
+	sess := &Session{
 		inFile: file,
 		in:     file,
 		out:    out,
 		state:  state,
-	}, nil
+	}
+	if of, ok := out.(*os.File); ok && term.IsTerminal(int(of.Fd())) {
+		sess.outFile = of
+	}
+	return sess, nil
 }
 
 // Session is a raw-terminal session.
 type Session struct {
-	inFile    *os.File
+	inFile *os.File
+	// outFile is the output terminal, when out is one. Size reads it first:
+	// Windows reports the console size only through an output handle, so the
+	// input handle alone gives no width and wrapped lines were not counted.
+	outFile   *os.File
 	in        io.Reader // the terminal itself: never wrapped in a buffer
 	out       io.Writer
 	state     *term.State
@@ -433,15 +441,15 @@ func (s *Session) readSS3Event() backend.Event {
 
 // Size returns the current terminal size.
 func (s *Session) Size() (width, height int) {
-	if s.inFile == nil {
-		return 0, 0
+	for _, f := range []*os.File{s.outFile, s.inFile} {
+		if f == nil {
+			continue
+		}
+		if w, h, err := term.GetSize(int(f.Fd())); err == nil && w > 0 && h > 0 {
+			return w, h
+		}
 	}
-
-	w, h, err := term.GetSize(int(s.inFile.Fd()))
-	if err != nil {
-		return 0, 0
-	}
-	return w, h
+	return 0, 0
 }
 
 // Close restores terminal state and ends the rendered block.
