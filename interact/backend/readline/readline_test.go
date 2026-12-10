@@ -1,7 +1,6 @@
 package readline
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -95,7 +94,7 @@ func (b fixedSessionBackend) NewSession(io.Reader, io.Writer) (backend.Session, 
 func TestSession_FilterSelectThenClose(t *testing.T) {
 	is := assert.New(t)
 	out := new(bytes.Buffer)
-	session := &Session{in: bufio.NewReader(strings.NewReader("1\r")), out: out}
+	session := &Session{in: strings.NewReader("1\r"), out: out}
 	items := make([]ui.Item, 12)
 	for i := range items {
 		items[i] = ui.Item{Key: string(rune('a' + i)), Label: "other asset"}
@@ -226,7 +225,7 @@ func TestSession_DetectResize(t *testing.T) {
 func TestSession_ReadEventUnicodeText(t *testing.T) {
 	is := assert.New(t)
 
-	s := &Session{in: bufio.NewReader(bytes.NewBufferString("你"))}
+	s := &Session{in: bytes.NewBufferString("你")}
 	ev, err := s.ReadEvent(context.Background())
 
 	is.Nil(err)
@@ -263,7 +262,7 @@ func TestSession_ReadEventEscapeSequences(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			is := assert.New(t)
 
-			s := &Session{in: bufio.NewReader(bytes.NewBufferString(tt.in))}
+			s := &Session{in: bytes.NewBufferString(tt.in)}
 			ev, err := s.ReadEvent(context.Background())
 
 			is.Nil(err)
@@ -295,7 +294,7 @@ func TestSession_ReadEventCancel(t *testing.T) {
 	defer r.Close()
 	defer w.Close()
 
-	s := &Session{in: bufio.NewReader(r)}
+	s := &Session{in: r, inFile: r}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -307,8 +306,8 @@ func TestSession_ReadEventCancel(t *testing.T) {
 	is.True(errors.Is(err, context.Canceled))
 }
 
-// T3: the read worker still delivers events.
-func TestSession_ReadEventReadsThroughWorker(t *testing.T) {
+// T3: a byte written later is still delivered.
+func TestSession_ReadEventReadsLateByte(t *testing.T) {
 	is := assert.New(t)
 
 	r, w, err := os.Pipe()
@@ -316,7 +315,7 @@ func TestSession_ReadEventReadsThroughWorker(t *testing.T) {
 	defer r.Close()
 	defer w.Close()
 
-	s := &Session{in: bufio.NewReader(r)}
+	s := &Session{in: r, inFile: r}
 
 	go func() { _, _ = w.Write([]byte("a")) }()
 
@@ -328,7 +327,7 @@ func TestSession_ReadEventReadsThroughWorker(t *testing.T) {
 func TestSession_ReadEventCtrlD(t *testing.T) {
 	is := assert.New(t)
 
-	s := &Session{in: bufio.NewReader(bytes.NewBufferString("\x04"))}
+	s := &Session{in: bytes.NewBufferString("\x04")}
 	ev, err := s.ReadEvent(context.Background())
 
 	is.Nil(err)
@@ -338,7 +337,7 @@ func TestSession_ReadEventCtrlD(t *testing.T) {
 func TestSession_ReadEventIgnoresOtherControlBytes(t *testing.T) {
 	is := assert.New(t)
 
-	s := &Session{in: bufio.NewReader(bytes.NewBufferString("\x02"))}
+	s := &Session{in: bytes.NewBufferString("\x02")}
 	ev, err := s.ReadEvent(context.Background())
 
 	is.Nil(err)
@@ -350,7 +349,7 @@ func TestSession_ReadEventIgnoresOtherControlBytes(t *testing.T) {
 func TestSession_ReadEventTab(t *testing.T) {
 	is := assert.New(t)
 
-	s := &Session{in: bufio.NewReader(bytes.NewBufferString("\t"))}
+	s := &Session{in: bytes.NewBufferString("\t")}
 	ev, err := s.ReadEvent(context.Background())
 
 	is.Nil(err)

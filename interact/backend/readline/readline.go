@@ -2,16 +2,17 @@
 package readline
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"os"
 	"strings"
-	"sync"
+	"time"
+	"unicode/utf8"
 
 	"github.com/gookit/cliui/interact/backend"
 	"github.com/gookit/cliui/interact/backend/plain"
+	"github.com/gookit/cliui/internal/termwait"
 	"github.com/gookit/color"
 	"github.com/gookit/goutil/strutil"
 	"golang.org/x/term"
@@ -59,7 +60,7 @@ func (b *Backend) NewSession(in io.Reader, out io.Writer) (backend.Session, erro
 
 	return &Session{
 		inFile: file,
-		in:     bufio.NewReader(file),
+		in:     file,
 		out:    out,
 		state:  state,
 	}, nil
@@ -68,7 +69,7 @@ func (b *Backend) NewSession(in io.Reader, out io.Writer) (backend.Session, erro
 // Session is a raw-terminal session.
 type Session struct {
 	inFile    *os.File
-	in        *bufio.Reader
+	in        io.Reader // the terminal itself: never wrapped in a buffer
 	out       io.Writer
 	state     *term.State
 	rendered  int
@@ -77,17 +78,19 @@ type Session struct {
 	lastW     int
 	lastH     int
 
-	// async read worker. One worker owns s.in, so a cancelled ReadEvent never
-	// starts a second reader on the same terminal.
-	workerOnce sync.Once
-	results    chan readResult
+	// wait reports input readiness; nil means ask the terminal (tests inject it).
+	wait func(timeout time.Duration) bool
 }
 
-// readResult is one normalized event (or error) from the read worker.
-type readResult struct {
-	ev  backend.Event
-	err error
-}
+const (
+	// waitSlice bounds how long one readiness wait blocks, so ctx cancellation
+	// and resizes are noticed between waits.
+	waitSlice = 50 * time.Millisecond
+	// escWait is how long a byte after ESC is awaited before it is a lone Esc.
+	escWait = 50 * time.Millisecond
+	// maxSeqLen caps the parameter bytes read for one CSI sequence.
+	maxSeqLen = 32
+)
 
 // Render redraws the current interaction block.
 func (s *Session) Render(view backend.View) error {
@@ -183,39 +186,67 @@ func cursorScreenRow(view backend.View) int {
 
 // ReadEvent reads and normalizes one terminal event.
 //
-// Reading is done by a single background worker, so ctx cancellation returns
-// promptly and does not leave a second reader competing for the terminal.
+// Reads are synchronous and unbuffered on purpose: it consumes exactly the
+// bytes of one event, and never starts a background reader or reads ahead.
+// A key typed after the component returns belongs to the program (its own
+// input loop), not to cliui; a worker goroutine or bufio prefetch would
+// swallow it. To keep ctx cancellation working without a blocked Read, it
+// waits for input readiness in short slices and only calls Read when a byte is
+// ready.
 func (s *Session) ReadEvent(ctx context.Context) (backend.Event, error) {
-	s.startWorker()
+	for {
+		if err := ctx.Err(); err != nil {
+			return backend.Event{}, err
+		}
+		if ev, ok := s.detectResizeFromSize(); ok {
+			return ev, nil
+		}
+		if s.waitInput(waitSlice) {
+			break
+		}
+	}
+	return s.readEvent()
+}
 
-	select {
-	case r := <-s.results:
-		return r.ev, r.err
-	case <-ctx.Done():
-		return backend.Event{}, ctx.Err()
+// waitInput reports whether a byte can be read within timeout.
+func (s *Session) waitInput(timeout time.Duration) bool {
+	switch {
+	case s.wait != nil:
+		return s.wait(timeout)
+	case s.inFile != nil:
+		return termwait.Wait(int(s.inFile.Fd()), timeout)
+	default:
+		return true
 	}
 }
 
-// startWorker starts the single reader goroutine for this session.
-func (s *Session) startWorker() {
-	s.workerOnce.Do(func() {
-		s.results = make(chan readResult, 1)
-		go func() {
-			for {
-				ev, err := s.readEvent()
-				s.results <- readResult{ev: ev, err: err}
-			}
-		}()
-	})
+// readByte reads exactly one byte, unbuffered.
+func (s *Session) readByte() (byte, error) {
+	var buf [1]byte
+	for {
+		n, err := s.in.Read(buf[:])
+		if n == 1 {
+			return buf[0], nil
+		}
+		if err != nil {
+			return 0, err
+		}
+	}
 }
 
-// readEvent reads and normalizes one terminal event synchronously.
+// readFollowByte reads the next byte of an escape sequence, waiting up to
+// escWait for it; ok is false when none arrives (or the stream ended).
+func (s *Session) readFollowByte() (b byte, ok bool) {
+	if !s.waitInput(escWait) {
+		return 0, false
+	}
+	b, err := s.readByte()
+	return b, err == nil
+}
+
+// readEvent reads and normalizes one terminal event; the first byte is ready.
 func (s *Session) readEvent() (backend.Event, error) {
-	if ev, ok := s.detectResizeFromSize(); ok {
-		return ev, nil
-	}
-
-	b, err := s.in.ReadByte()
+	b, err := s.readByte()
 	if err != nil {
 		return backend.Event{}, err
 	}
@@ -234,14 +265,14 @@ func (s *Session) readEvent() (backend.Event, error) {
 		return backend.Event{Type: backend.EventKey, Key: backend.KeyCtrlE}, nil
 	case 11:
 		return backend.Event{Type: backend.EventKey, Key: backend.KeyCtrlK}, nil
-	case 13:
+	case 10, 13:
 		return backend.Event{Type: backend.EventKey, Key: backend.KeyEnter}, nil
 	case 21:
 		return backend.Event{Type: backend.EventKey, Key: backend.KeyCtrlU}, nil
 	case 23:
 		return backend.Event{Type: backend.EventKey, Key: backend.KeyCtrlW}, nil
 	case 27:
-		return s.readEscapeEvent()
+		return s.readEscapeEvent(), nil
 	case 32:
 		return backend.Event{Type: backend.EventKey, Key: backend.KeySpace}, nil
 	case 127, 8:
@@ -253,11 +284,7 @@ func (s *Session) readEvent() (backend.Event, error) {
 			return backend.Event{Type: backend.EventKey}, nil
 		}
 
-		if err := s.in.UnreadByte(); err != nil {
-			return backend.Event{}, err
-		}
-
-		r, _, err := s.in.ReadRune()
+		r, err := s.readRune(b)
 		if err != nil {
 			return backend.Event{}, err
 		}
@@ -273,6 +300,33 @@ func (s *Session) readEvent() (backend.Event, error) {
 
 		return backend.Event{Type: backend.EventKey, Key: key, Text: text}, nil
 	}
+}
+
+// readRune completes a UTF-8 rune whose first byte is already read, taking
+// exactly its remaining bytes.
+func (s *Session) readRune(first byte) (rune, error) {
+	size := 1
+	switch {
+	case first&0xE0 == 0xC0:
+		size = 2
+	case first&0xF0 == 0xE0:
+		size = 3
+	case first&0xF8 == 0xF0:
+		size = 4
+	}
+
+	buf := make([]byte, size)
+	buf[0] = first
+	for i := 1; i < size; i++ {
+		b, err := s.readByte()
+		if err != nil {
+			return utf8.RuneError, nil
+		}
+		buf[i] = b
+	}
+
+	r, _ := utf8.DecodeRune(buf)
+	return r, nil
 }
 
 func (s *Session) detectResizeFromSize() (backend.Event, bool) {
@@ -298,14 +352,18 @@ func (s *Session) detectResize(width, height int) (backend.Event, bool) {
 	return backend.Event{Type: backend.EventResize, Width: width, Height: height}, true
 }
 
-func (s *Session) readEscapeEvent() (backend.Event, error) {
-	if s.in.Buffered() == 0 {
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
-	}
+var escKey = backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}
 
-	prefix, err := s.in.ReadByte()
-	if err != nil {
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
+// ignoredKey is an event callers skip (an unknown or incomplete sequence).
+var ignoredKey = backend.Event{Type: backend.EventKey}
+
+// readEscapeEvent decodes what follows an ESC byte. A lone Esc is told apart
+// from a sequence by waiting escWait for the next byte, so sequence bytes that
+// arrive in separate reads (ConPTY, ssh) are not taken for Esc.
+func (s *Session) readEscapeEvent() backend.Event {
+	prefix, ok := s.readFollowByte()
+	if !ok {
+		return escKey
 	}
 
 	switch prefix {
@@ -314,83 +372,63 @@ func (s *Session) readEscapeEvent() (backend.Event, error) {
 	case 'O':
 		return s.readSS3Event()
 	default:
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
+		// Alt+key or an unknown escape: never an Esc.
+		return ignoredKey
 	}
 }
 
-func (s *Session) readCSIEvent() (backend.Event, error) {
-	if s.in.Buffered() == 0 {
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
-	}
-
-	b, err := s.in.ReadByte()
-	if err != nil {
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
-	}
-
-	switch b {
-	case 'A':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyUp}, nil
-	case 'B':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyDown}, nil
-	case 'C':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyRight}, nil
-	case 'D':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyLeft}, nil
-	case 'H':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyHome}, nil
-	case 'F':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyEnd}, nil
-	case 'Z':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyShiftTab}, nil
-	}
-
-	seq := []byte{b}
-	for s.in.Buffered() > 0 {
-		next, err := s.in.ReadByte()
-		if err != nil {
-			return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
-		}
-		seq = append(seq, next)
-		if next == '~' {
-			break
-		}
-	}
-
-	switch string(seq) {
-	case "1~", "7~":
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyHome}, nil
-	case "4~", "8~":
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyEnd}, nil
-	case "5~":
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyPageUp}, nil
-	case "6~":
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyPageDown}, nil
-	case "3~":
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyDelete}, nil
-	default:
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
-	}
+var csiKeys = map[byte]backend.Key{
+	'A': backend.KeyUp, 'B': backend.KeyDown, 'C': backend.KeyRight, 'D': backend.KeyLeft,
+	'H': backend.KeyHome, 'F': backend.KeyEnd, 'Z': backend.KeyShiftTab,
 }
 
-func (s *Session) readSS3Event() (backend.Event, error) {
-	if s.in.Buffered() == 0 {
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
+var csiTildeKeys = map[string]backend.Key{
+	"1": backend.KeyHome, "7": backend.KeyHome,
+	"4": backend.KeyEnd, "8": backend.KeyEnd,
+	"5": backend.KeyPageUp, "6": backend.KeyPageDown, "3": backend.KeyDelete,
+}
+
+// readCSIEvent reads the rest of a CSI sequence up to its final byte (0x40-0x7E).
+func (s *Session) readCSIEvent() backend.Event {
+	var params []byte
+	for len(params) < maxSeqLen {
+		b, ok := s.readFollowByte()
+		if !ok {
+			return ignoredKey
+		}
+		if b < 0x40 || b > 0x7E {
+			params = append(params, b)
+			continue
+		}
+
+		p := string(params)
+		if b == '~' {
+			if key, ok := csiTildeKeys[p]; ok {
+				return backend.Event{Type: backend.EventKey, Key: key}
+			}
+			return ignoredKey
+		}
+		// plain or modified ("1;5A") cursor keys
+		if p == "" || strings.HasPrefix(p, "1;") {
+			if key, ok := csiKeys[b]; ok {
+				return backend.Event{Type: backend.EventKey, Key: key}
+			}
+		}
+		return ignoredKey
+	}
+	return ignoredKey
+}
+
+func (s *Session) readSS3Event() backend.Event {
+	b, ok := s.readFollowByte()
+	if !ok {
+		return ignoredKey
 	}
 
-	b, err := s.in.ReadByte()
-	if err != nil {
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
+	if key, ok := csiKeys[b]; ok && b != 'Z' {
+		return backend.Event{Type: backend.EventKey, Key: key}
 	}
-
-	switch b {
-	case 'H':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyHome}, nil
-	case 'F':
-		return backend.Event{Type: backend.EventKey, Key: backend.KeyEnd}, nil
-	default:
-		return backend.Event{Type: backend.EventInterrupt, Key: backend.KeyEsc}, nil
-	}
+	return ignoredKey
 }
 
 // Size returns the current terminal size.
