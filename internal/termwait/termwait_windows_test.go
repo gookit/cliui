@@ -4,7 +4,9 @@ package termwait
 
 import (
 	"encoding/binary"
+	"os"
 	"testing"
+	"time"
 
 	"github.com/gookit/goutil/x/assert"
 )
@@ -34,5 +36,35 @@ func TestKeyDownIsInput(t *testing.T) {
 	})
 	t.Run("focus event", func(t *testing.T) {
 		assert.False(t, keyDownIsInput(keyRecord(0x0010, true, 0x41)))
+	})
+}
+
+// TestWaitOnPipe pins the redirected-stdin case: an anonymous pipe is no
+// console and no waitable object, so Wait must poll it rather than hang.
+func TestWaitOnPipe(t *testing.T) {
+	t.Run("empty pipe times out", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		assert.Require(t, assert.NoErr(t, err))
+		defer r.Close()
+		defer w.Close()
+		start := time.Now()
+		assert.False(t, Wait(int(r.Fd()), 60*time.Millisecond))
+		assert.True(t, time.Since(start) < 2*time.Second, "Wait must return at its timeout")
+	})
+	t.Run("written byte is ready", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		assert.Require(t, assert.NoErr(t, err))
+		defer r.Close()
+		defer w.Close()
+		_, err = w.Write([]byte("x"))
+		assert.Require(t, assert.NoErr(t, err))
+		assert.True(t, Wait(int(r.Fd()), time.Second))
+	})
+	t.Run("closed writer is ready", func(t *testing.T) {
+		r, w, err := os.Pipe()
+		assert.Require(t, assert.NoErr(t, err))
+		defer r.Close()
+		assert.NoErr(t, w.Close())
+		assert.True(t, Wait(int(r.Fd()), time.Second), "EOF must reach the caller's Read")
 	})
 }

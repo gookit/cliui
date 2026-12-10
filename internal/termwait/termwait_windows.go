@@ -16,6 +16,7 @@ var (
 	kernel32                     = windows.NewLazySystemDLL("kernel32.dll")
 	procPeekConsoleInput         = kernel32.NewProc("PeekConsoleInputW")
 	procGetNumberOfConsoleEvents = kernel32.NewProc("GetNumberOfConsoleInputEvents")
+	procPeekNamedPipe            = kernel32.NewProc("PeekNamedPipe")
 )
 
 const (
@@ -36,17 +37,17 @@ const (
 // queued, including focus, mouse, buffer-size events and the key-up of a key
 // already read; none of those becomes a byte, and a Read after such a signal
 // would block forever. So only a key-down that is not a bare modifier counts.
-// A handle whose queue cannot be inspected (not a console) falls back to a
-// plain wait on the handle.
+// A handle that is not a console is checked as a pipe (redirected stdin): its
+// unread bytes are polled, because an anonymous pipe is not a waitable object
+// and a wait on it would never report input. A handle that is neither (a file)
+// reports ready at once, so the caller's Read behaves as a plain blocking read.
 func Wait(fd int, timeout time.Duration) bool {
 	handle := windows.Handle(fd)
 	deadline := time.Now().Add(timeout)
 	for {
 		ready, ok := consoleKeyQueued(handle)
 		if !ok {
-			ms := max(time.Until(deadline).Milliseconds(), 0)
-			event, err := windows.WaitForSingleObject(handle, uint32(ms))
-			return err == nil && event == windows.WAIT_OBJECT_0
+			return pipeWait(handle, deadline)
 		}
 		if ready {
 			return true
@@ -103,4 +104,23 @@ func keyDownIsInput(record []byte) bool {
 		return false
 	}
 	return true
+}
+
+// pipeWait polls a pipe until it holds an unread byte or deadline passes. A
+// handle PeekNamedPipe cannot inspect (a file, the NUL device) is reported
+// ready: reading it never waits for a person, and a closed pipe is ready too,
+// so the caller's Read returns its EOF instead of the wait spinning forever.
+func pipeWait(handle windows.Handle, deadline time.Time) bool {
+	for {
+		var avail uint32
+		r, _, _ := procPeekNamedPipe.Call(uintptr(handle), 0, 0, 0, uintptr(unsafe.Pointer(&avail)), 0)
+		if r == 0 || avail > 0 {
+			return true
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false
+		}
+		time.Sleep(min(pollStep, remaining))
+	}
 }
