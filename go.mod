@@ -1,11 +1,11 @@
 module github.com/gookit/cliui
 
-go 1.22
+go 1.26.0
 
 require (
 	github.com/gookit/color v1.6.3
 	github.com/gookit/goutil v0.10.0
-	golang.org/x/sys v0.30.0
+	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.29.0
 )
 
