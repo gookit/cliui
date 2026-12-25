@@ -379,6 +379,24 @@ func (t *Table) calcColWidth(width, i int) int {
 	return width
 }
 
+// fitColumn adds the cell padding to one line of a cell and resizes it to the column width.
+//
+// width includes the padding, see calcColWidth.
+func (t *Table) fitColumn(line string, width int, align strutil.PosFlag) string {
+	padding := t.opts.CellPadding
+	contentW := width - len(padding)*2
+	if contentW < 1 { // no space for the padding
+		padding, contentW = "", width
+	}
+
+	// 截断模式
+	if t.opts.OverflowFlag <= OverflowCut && displayWidth(line) > contentW {
+		line = strutil.Utf8Truncate(color.ClearTag(line), contentW, "")
+	}
+	// 填充至 width 宽度（保留 color 标签）
+	return utf8ResizeTagged(padding+line+padding, width, align)
+}
+
 func (t *Table) prepare() {
 	// 如果需要显示行号，在表头前添加 "#"
 	if t.opts.ShowRowNumber {
@@ -466,6 +484,13 @@ func (t *Table) prepare() {
 
 	// 启用换行时，按列宽对超宽单元格内容换行，并重新计算行高
 	if t.opts.OverflowFlag == OverflowWrap {
+		for i, head := range t.Heads {
+			head.width = colWidths[i]
+			head.wrapLines(t.opts)
+			if head.height > t.headHeight {
+				t.headHeight = head.height
+			}
+		}
 		for _, row := range t.Rows {
 			row.Height = 0
 			for _, cell := range row.Cells {
@@ -510,21 +535,21 @@ func (t *Table) formatHeader() {
 
 	// 打印表头
 	if len(t.Heads) > 0 {
-		if showBorderLeft {
-			buf.WriteRune(style.Border.Left) // 左边框
-		}
-		var coloredHead string
-
-		for i, head := range t.Heads {
-			headStr := head.String()
-			// 添加列填充
-			if opts.CellPadding != "" {
-				headStr = opts.CellPadding + headStr + opts.CellPadding
+		// 表头可能有多行，处理每一行
+		for lineIdx := 0; lineIdx < t.headHeight; lineIdx++ {
+			if showBorderLeft {
+				buf.WriteRune(style.Border.Left) // 左边框
 			}
+			var coloredHead string
 
-			if i < len(t.colWidths) {
+			for i, head := range t.Heads {
+				var headStr string
+				if lineIdx < len(head.lines) {
+					headStr = head.lines[lineIdx]
+				}
+
 				// 使用显示宽度对齐表头内容，与表体保持一致（避免多字节被按字节截断）
-				resized := utf8ResizeTagged(headStr, t.colWidths[i], opts.Alignment)
+				resized := t.fitColumn(headStr, t.colWidths[i], opts.Alignment)
 				// 应用颜色（优先使用 FirstColor 给第一列）
 				if i == 0 && opts.FirstColor != "" {
 					// 表头第一列使用 FirstColor
@@ -536,19 +561,17 @@ func (t *Table) formatHeader() {
 					coloredHead = resized
 				}
 				buf.WriteString(coloredHead)
-			} else {
-				buf.WriteString(headStr)
+
+				if i < len(t.Heads)-1 { // 不是最后一个元素
+					buf.WriteRune(style.Border.Cell) // 列分隔符
+				}
 			}
 
-			if i < len(t.Heads)-1 { // 不是最后一个元素
-				buf.WriteRune(style.Border.Cell) // 列分隔符
+			if showBorderRight {
+				buf.WriteRune(style.Border.Right) // 右边框
 			}
+			buf.WriteByte('\n')
 		}
-
-		if showBorderRight {
-			buf.WriteRune(style.Border.Right) // 右边框
-		}
-		buf.WriteByte('\n')
 
 		// 画表头分隔线（如果需要）
 		if opts.HasBorderFlag(BorderHeader | BorderRows) {
@@ -596,21 +619,8 @@ func (t *Table) formatBody() {
 						lineStr = lines[lineIdx]
 					}
 
-					// 添加列填充
-					if opts.CellPadding != "" {
-						lineStr = opts.CellPadding + lineStr + opts.CellPadding
-					}
-
-					// 根据宽度调整内容
-					if row.Cells[j].width > 0 {
-						// 截断模式
-						if opts.OverflowFlag <= OverflowCut && row.Cells[j].valWidth > row.Cells[j].width {
-							lineStr = strutil.Utf8Truncate(color.ClearTag(lineStr), row.Cells[j].width, "")
-						} else {
-							// 填充至 cell.width 宽度（保留 color 标签）
-							lineStr = utf8ResizeTagged(lineStr, row.Cells[j].width, row.Cells[j].Align)
-						}
-					}
+					// 添加列填充, 并根据列宽截断或填充内容
+					lineStr = t.fitColumn(lineStr, row.Cells[j].width, row.Cells[j].Align)
 
 					// 应用颜色（如果设置了行颜色或首列颜色）
 					var coloredCell string
