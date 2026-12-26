@@ -147,3 +147,35 @@ func TestTable_StringReflectsLaterMutation(t *testing.T) {
 	is.Contains(second, "second")
 	is.Contains(second, "first")
 }
+
+// All lines of a table have the same width, also when a head or a cell is longer than its column.
+func TestTable_LongCellsKeepAligned(t *testing.T) {
+	render := func(flag table.OverflowFlag, opts ...table.OptionFunc) []string {
+		tb := table.New("")
+		tb.AddHead("id").AddHead("description")
+		tb.AddRow(1, "123456789").AddRow(2, "1234567").AddRow(3, "中文中文中文")
+		tb.WithOptions(table.WithBorderFlags(table.BorderAll), table.WithOverflowFlag(flag))
+		tb.WithOptions(opts...)
+		return strings.Split(strings.Trim(color.ClearCode(tb.Render()), "\n"), "\n")
+	}
+
+	for _, flag := range []table.OverflowFlag{table.OverflowAuto, table.OverflowCut, table.OverflowWrap} {
+		for _, opt := range []table.OptionFunc{table.WithColMaxWidth(10), table.WithColumnWidths(3, 8)} {
+			lines := render(flag, opt)
+			for _, line := range lines {
+				assert.Eq(t, strutil.Utf8Width(lines[0]), strutil.Utf8Width(line), line)
+			}
+		}
+	}
+
+	out := strings.Join(render(table.OverflowCut, table.WithColMaxWidth(10)), "\n")
+	assert.StrContains(t, out, " descript ")
+	assert.StrContains(t, out, " 12345678 ")
+	assert.NotContains(t, out, "123456789")
+
+	// no text is lost on wrap
+	out = strings.Join(render(table.OverflowWrap, table.WithColMaxWidth(10)), "\n")
+	assert.StrContains(t, out, " descript ")
+	assert.StrContains(t, out, " ion      ")
+	assert.StrContains(t, out, " 9        ")
+}
