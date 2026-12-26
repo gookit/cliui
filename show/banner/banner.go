@@ -183,7 +183,8 @@ func (b *Banner) prepare() {
 	for i, line := range fmtContents {
 		// 处理内容溢出
 		if lineWidths[i] > b.innerWidth {
-			line = color.ClearTag(line) // a split or cut line can not keep its tags
+			// a split or cut line can not keep its tags
+			line = color.ClearTag(line)
 			if b.OverflowFlag == showcom.OverflowCut { // 截断模式
 				line = strutil.TextTruncate(line, b.innerWidth, "")
 			} else { // 换行模式
