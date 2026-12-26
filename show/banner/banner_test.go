@@ -158,3 +158,26 @@ func TestBanner_MarginOption(t *testing.T) {
 	})
 
 }
+
+func TestBanner_ColorTags(t *testing.T) {
+	// tags are not visible, so they must not count in the width
+	b := banner.New([]string{"<info>hi</> there", "plain text"})
+	assert.Eq(t, strings.Join([]string{
+		"╭────────────╮",
+		"│ <info>hi</> there   │",
+		"│ plain text │",
+		"╰────────────╯",
+	}, "\n"), b.Render())
+
+	// a line which is too long loses its tags, no tag is cut in the middle
+	b = banner.New("<info>hello</> world", banner.WithWidth(6))
+	assert.Eq(t, strings.Join([]string{
+		"╭────────╮",
+		"│ hello  │",
+		"│ world  │",
+		"╰────────╯",
+	}, "\n"), b.Render())
+
+	b.WithOptionFn(banner.WithOverflowFlag(showcom.OverflowCut))
+	assert.StrContains(t, b.Render(), "│ hello  │\n╰")
+}

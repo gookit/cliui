@@ -146,7 +146,7 @@ func (b *Banner) prepare() {
 	maxContentWidth := 0
 	lineWidths := make([]int, 0, len(fmtContents))
 	for _, line := range fmtContents {
-		lineWidth := strutil.TextWidth(line)
+		lineWidth := displayWidth(line)
 		if lineWidth > maxContentWidth {
 			maxContentWidth = lineWidth
 		}
@@ -183,6 +183,7 @@ func (b *Banner) prepare() {
 	for i, line := range fmtContents {
 		// 处理内容溢出
 		if lineWidths[i] > b.innerWidth {
+			line = color.ClearTag(line) // a split or cut line can not keep its tags
 			if b.OverflowFlag == showcom.OverflowCut { // 截断模式
 				line = strutil.TextTruncate(line, b.innerWidth, "")
 			} else { // 换行模式
@@ -233,7 +234,7 @@ func (b *Banner) renderTop() {
 func (b *Banner) renderBody() {
 	// 渲染内容行
 	for _, lineText := range b.contentLines {
-		lineWidth := strutil.TextWidth(lineText)
+		lineWidth := displayWidth(lineText)
 
 		// 根据对齐方式计算左右填充
 		var leftPad, rightPad string
@@ -278,4 +279,9 @@ func (b *Banner) renderBottom() {
 	b.Buf.WriteRune(b.BorderStyle.BottomLeft)
 	b.Buf.WriteString(b.tbHorizontal)
 	b.Buf.WriteRune(b.BorderStyle.BottomRight)
+}
+
+// displayWidth is the visible width of s, ignoring gookit/color tags.
+func displayWidth(s string) int {
+	return strutil.TextWidth(color.ClearTag(s))
 }
