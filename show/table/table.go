@@ -208,8 +208,13 @@ func (t *Table) setRowsByReflect(rv reflect.Value) {
 					rt := elem.Type()
 					for i := 0; i < rt.NumField(); i++ {
 						field := rt.Field(i)
+						rawTag := field.Tag.Get(t.opts.StructTag)
+						if rawTag == "-" { // hidden field
+							continue
+						}
+
 						// 获取 json 标签或字段名
-						tagVal := formatTagVal(field.Tag.Get(t.opts.StructTag))
+						tagVal := formatTagVal(rawTag)
 						if tagVal != "" {
 							t.AddHead(tagVal)
 						} else if field.PkgPath == "" { // 导出的字段
