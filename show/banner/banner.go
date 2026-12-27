@@ -215,6 +215,7 @@ func (b *Banner) prepare() {
 	} else if b.MarginL == AtRight && b.termWidth > 0 {
 		marginWidth = b.termWidth - b.totalWidth
 	}
+	b.marginStr = ""
 	if marginWidth > 0 {
 		b.marginStr = strings.Repeat(" ", marginWidth)
 	}

@@ -181,3 +181,13 @@ func TestBanner_ColorTags(t *testing.T) {
 	b.WithOptionFn(banner.WithOverflowFlag(showcom.OverflowCut))
 	assert.StrContains(t, b.Render(), "│ hello  │\n╰")
 }
+
+func TestBanner_margin_back_to_zero(t *testing.T) {
+	b := banner.New("hello", banner.WithMarginLeft(6))
+	assert.StrContains(t, b.Render(), "      ╭")
+
+	// the margin of the previous render must not stay around
+	b.WithOptionFn(banner.WithMarginLeft(0))
+	assert.StrContains(t, b.Render(), "╭───────╮\n│ hello │")
+	assert.NotContains(t, b.Render(), "  ╭")
+}
