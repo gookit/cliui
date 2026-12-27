@@ -107,6 +107,13 @@ func TestRandomThemeCoversLastElement(t *testing.T) {
 	is.True(hitBar, "RandomBarStyle should be able to pick the last style")
 }
 
+func TestBarWidgetDefaultChars(t *testing.T) {
+	p := &Progress{MaxSteps: 4, percent: 0.5}
+	assert.Eq(t, "##> ", BarWidget(4, BarChars{})(p))
+	assert.Eq(t, "==> ", BarWidget(4, BarChars{Completed: '='})(p))
+	assert.Eq(t, "##*-", BarWidget(4, BarChars{Processing: '*', Remaining: '-'})(p))
+}
+
 // F2: charNum greater than boxWidth must not panic (negative repeat).
 func TestRoundTripWidgetCharNumGreaterThanBox(t *testing.T) {
 	is := assert.New(t)
