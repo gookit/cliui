@@ -179,3 +179,20 @@ func TestTable_LongCellsKeepAligned(t *testing.T) {
 	assert.StrContains(t, out, " ion      ")
 	assert.StrContains(t, out, " 9        ")
 }
+
+// A field with the tag "-" is hidden, unless its name is set as head.
+func TestTable_SetRowsHiddenField(t *testing.T) {
+	type login struct {
+		User     string `json:"user"`
+		Password string `json:"-"`
+	}
+	rows := []login{{"tom", "secret"}}
+
+	out := table.New("").SetRows(rows).String()
+	assert.StrContains(t, out, "tom")
+	assert.NotContains(t, out, "Password")
+	assert.NotContains(t, out, "secret")
+
+	out = table.New("").SetHeads("user", "Password").SetRows(rows).String()
+	assert.StrContains(t, out, "secret")
+}

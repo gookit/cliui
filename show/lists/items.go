@@ -95,10 +95,13 @@ func NewItemsWithOptions(data any, opts *Options) *Items {
 			}
 
 			tagName := ft.Tag.Get(structTag)
-			if tagName == "" {
+			if tagName == "-" { // hidden field
+				continue
+			}
+
+			// may only have options, eg: ",omitempty"
+			if tagName, _, _ = strings.Cut(tagName, ","); tagName == "" {
 				tagName = ft.Name
-			} else if pos := strings.IndexByte(tagName, ','); pos > 0 {
-				tagName = tagName[:pos]
 			}
 
 			item := newItem(tagName, fv, i)
