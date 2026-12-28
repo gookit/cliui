@@ -166,6 +166,12 @@ func BarWidget(width int, cs BarChars) WidgetFunc {
 	if cs.Completed == 0 {
 		cs.Completed = CharWell
 	}
+	if cs.Processing == 0 {
+		cs.Processing = CharRightArrow
+	}
+	if cs.Remaining == 0 {
+		cs.Remaining = CharSpace
+	}
 
 	return func(p *Progress) string {
 		var completeLen float32
