@@ -36,3 +36,27 @@ func TestTitle_ContentWidthMatchesWidth(t *testing.T) {
 		})
 	}
 }
+
+// A centered title one column narrower than the width has no room for both spaces.
+func TestTitle_CenterWithoutRoomForPadding(t *testing.T) {
+	render := func(text string) string {
+		return color.ClearTag(title.New(text, title.WithWidth(10), title.WithAlignCenter()).Render())
+	}
+
+	assert.Eq(t, "= abcdef =", render("abcdef"))
+	assert.Eq(t, " abcdefgh ", render("abcdefgh"))
+	assert.Eq(t, "abcdefghi", render("abcdefghi"))
+	assert.Eq(t, "abcdefghij", render("abcdefghij"))
+}
+
+// Color tags are not visible, so they must not count in the width.
+func TestTitle_ColorTags(t *testing.T) {
+	render := func(fns ...title.OptionFunc) string {
+		fns = append(fns, title.WithWidth(20))
+		return color.ClearTag(title.New("<red>Deploy</>", fns...).Render())
+	}
+
+	assert.Eq(t, "= Deploy ===========", render())
+	assert.Eq(t, "====== Deploy ======", render(title.WithAlignCenter()))
+	assert.Eq(t, "=========== Deploy =", render(title.WithAlignRight()))
+}
